@@ -88,6 +88,7 @@ export interface CueState {
   linkedId: string | null;
   heat: HeatRequest | null;
   heatLabel: string | null;
+  heatSince: number;
   lastWriteAt: number;
   timer: TimerState | null;
   program: ProgramRun | null;
@@ -101,7 +102,8 @@ export interface CueState {
 /* -------------------------------------------------------------- constants */
 
 const RENEW_MS = 40_000;
-const STALE_MS = 20_000;
+const STALE_MS = 30_000; // no pan reading this long while holding a temperature → off
+const FRESH_MS = 12_000; // a reading this recent counts as "pan awake"
 const EMERGENCY_C = 260; // 500°F
 const HISTORY_MS = 20 * 60_000;
 const PREHEAT_BAND_F = 6;
@@ -127,6 +129,7 @@ export const INITIAL_STATE: CueState = {
   linkedId: null,
   heat: null,
   heatLabel: null,
+  heatSince: 0,
   lastWriteAt: 0,
   timer: null,
   program: null,
@@ -241,6 +244,9 @@ export class CueEngine {
   get hasControl() {
     return this.state.status?.control === ControlState.App;
   }
+  get panFresh() {
+    return this.state.panAt > 0 && Date.now() - this.state.panAt < FRESH_MS;
+  }
 
   async connect(opts: { demo?: boolean } = {}) {
     if (this.transport) this.transport.close();
@@ -333,7 +339,12 @@ export class CueEngine {
       const now = Date.now();
       const targetC = this.state.heat?.kind === "temp" ? this.state.heat.c : null;
       const history = [...this.state.history, { t: now, c: ev.tempC, targetC }].filter((h) => now - h.t < HISTORY_MS);
+      const wasStale = !this.state.panAt || now - this.state.panAt >= FRESH_MS;
       this.set({ panC: ev.tempC, panAt: now, battery: ev.battery, history });
+      if (wasStale) {
+        this.log("Pan is reporting its temperature", "ok");
+        if (this.state.heat?.kind === "temp") void this.apply();
+      }
       if (ev.tempC >= EMERGENCY_C) void this.off("Pan passed 500°F — burner turned off.", "error");
       return;
     }
@@ -378,6 +389,7 @@ export class CueEngine {
     const { heat, settings, timer } = this.state;
     if (!heat || !this.transport || !this.connected) return;
     if (!this.hasControl) return; // sent automatically once control is granted
+    if (heat.kind === "temp" && !this.panFresh) return; // sent automatically once the pan reports in
     let lease = settings.leaseS;
     if (timer && timer.onEnd === "off") lease = Math.max(1, Math.min(lease, Math.ceil((timer.endsAt - Date.now()) / 1000)));
     try {
@@ -392,8 +404,9 @@ export class CueEngine {
     const maxC = fToC(this.state.settings.maxF);
     if (heat.kind === "temp") heat = { kind: "temp", c: Math.min(heat.c, maxC) };
     else heat = { kind: "power", pct: Math.max(1, Math.min(100, Math.round(heat.pct))) };
-    this.set({ heat, heatLabel: label });
+    this.set({ heat, heatLabel: label, heatSince: Date.now() });
     if (!this.hasControl) this.toast("Press Cue on the front-right zone to start.", "info");
+    else if (heat.kind === "temp" && !this.panFresh) this.toast("Waiting for the pan — double-tap its handle to wake it.", "warn");
     await this.apply();
   }
 
@@ -412,12 +425,12 @@ export class CueEngine {
   async off(why = "Burner off.", level: Toast["level"] = "info") {
     const hadSomething = !!(this.state.heat || this.state.program);
     this.set({ heat: null, heatLabel: null, timer: null, program: null });
-    if (this.transport && this.connected) {
+    if (this.transport && this.connected && this.hasControl) {
       try {
         await this.write(encodeOff(), "Off");
         await this.write(encodeMode(BurnerMode.Power, 0, 0), "Zero power");
       } catch {
-        this.alert("Couldn't reach the cooktop. Turn it off with its own controls.", "error");
+        this.alert("The cooktop didn't accept Off. Use its own controls to turn the zone off.", "error");
         return;
       }
     }
@@ -572,8 +585,8 @@ export class CueEngine {
     const s = this.state;
     const now = Date.now();
 
-    if (s.heat?.kind === "temp" && this.connected && this.hasControl && s.panAt && now - s.panAt > STALE_MS) {
-      void this.off("Lost the pan temperature reading — burner turned off.", "error");
+    if (s.heat?.kind === "temp" && this.connected && this.hasControl && now - s.heatSince > STALE_MS && (!s.panAt || now - s.panAt > STALE_MS)) {
+      void this.off("No temperature from the pan for 30 seconds, so the burner is off. Double-tap the pan's handle to wake it, then start again.", "error");
       return;
     }
 
@@ -625,6 +638,7 @@ let engine: CueEngine | null = null;
 export function getEngine(): CueEngine | null {
   if (typeof window === "undefined") return null;
   engine ??= new CueEngine();
+  (window as unknown as { __cue?: CueEngine }).__cue = engine;
   return engine;
 }
 

@@ -26,7 +26,7 @@ function subscribe(cb: () => void) {
 }
 
 /** Current time in ms (0 while prerendering), updated twice a second. */
-export function useNow(_ms?: number) {
+export function useNow() {
   return useSyncExternalStore(
     subscribe,
     () => now,

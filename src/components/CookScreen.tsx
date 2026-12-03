@@ -62,10 +62,12 @@ function Readouts({ s }: { s: CueState }) {
 
 function Control({ s, engine }: { s: CueState; engine: CueEngine }) {
   const program = s.program ? programById(s.program.id) : null;
+  const now = useNow();
+  const panAwake = s.panAt > 0 && now - s.panAt < 12_000;
   const ready = s.phase === "connected" && s.status?.control === 7;
   return (
     <>
-      {!ready && <GetReady s={s} engine={engine} />}
+      {(!ready || !panAwake) && <GetReady s={s} engine={engine} />}
       {program && s.program ? <ProgramRunner s={s} engine={engine} /> : <Freestyle s={s} engine={engine} ready={ready} />}
       {s.phase === "connected" && (
         <button className="key key-signal w-full py-4 text-lg tracking-wide" onClick={() => engine.off()}>
@@ -78,6 +80,7 @@ function Control({ s, engine }: { s: CueState; engine: CueEngine }) {
 
 /** The three things that must be true before this page can heat anything. */
 function GetReady({ s, engine }: { s: CueState; engine: CueEngine }) {
+  const now = useNow();
   const connected = s.phase === "connected";
   const on = connected && (s.status?.control ?? 0) > 0;
   const linked = !!s.linkedId && s.linkedId !== "00:00:00:00:00:00";
@@ -93,6 +96,7 @@ function GetReady({ s, engine }: { s: CueState; engine: CueEngine }) {
     },
     { done: on, text: "Turn the cooktop on" },
     { done: connected && s.status?.control === 7, text: "Press the Cue button on the front-right zone" },
+    { done: connected && s.panAt > 0 && now - s.panAt < 12_000, text: "Wake the pan: double-tap the end of its handle" },
   ];
   return (
     <div className="plate p-5">
@@ -237,7 +241,7 @@ function Freestyle({ s, engine, ready }: { s: CueState; engine: CueEngine; ready
 }
 
 function ProgramRunner({ s, engine }: { s: CueState; engine: CueEngine }) {
-  const now = useNow(500);
+  const now = useNow();
   const run = s.program!;
   const p = programById(run.id)!;
   const step = p.steps[run.step];

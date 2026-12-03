@@ -15,7 +15,7 @@ const angleFor = (f: number) => 135 + (SWEEP * Math.max(0, Math.min(1, (f - MIN_
 
 /** The Cue zone as it looks on the cooktop glass, with the live pan temperature inside. */
 export function ZoneRing({ s }: { s: CueState }) {
-  const now = useNow(2000);
+  const now = useNow();
   const unit = s.settings.unit;
   const panF = s.panC == null ? null : cToF(s.panC);
   const targetF = s.heat?.kind === "temp" ? cToF(s.heat.c) : null;
@@ -26,8 +26,7 @@ export function ZoneRing({ s }: { s: CueState }) {
 
   let caption = "Pan temperature";
   if (s.phase !== "connected") caption = "Not connected";
-  else if (panF == null) caption = "Waiting for the pan";
-  else if (stale) caption = "Pan reading is old";
+  else if (panF == null || stale) caption = "No reading — double-tap the pan handle";
   else if (s.heat?.kind === "temp" && targetF != null) caption = Math.abs(panF - targetF) <= 6 ? `Holding ${fmtTemp(s.heat.c, unit)}°` : panF < targetF ? `Heating to ${fmtTemp(s.heat.c, unit)}°` : `Cooling to ${fmtTemp(s.heat.c, unit)}°`;
   else if (s.heat?.kind === "power") caption = `Fixed power ${s.heat.pct}%`;
 
