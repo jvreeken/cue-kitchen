@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Cue Kitchen
 
-## Getting Started
+A replacement app for the Hestan Cue system (the official app was retired in July 2025).
+It runs in Chrome and talks to the cooktop over Web Bluetooth.
 
-First, run the development server:
+- **Cook** – live pan temperature, freestyle cooking modes (sear, sauté, eggs, deep fry, sous vide, simmer, boil…), timers that turn off or keep warm.
+- **Programs** – guided step-by-step cooks; the cooktop's Next button advances steps.
+- **Cookware** – link a Cue pan, Chef's Pot or probe to the Cue zone.
+- **Settings** – units, temperature cap, command lifetime, alerts, PID tuning, live diagnostics.
+- **Demo** – a simulated cooktop for trying everything without hardware.
+
+## Safety model
+
+The cooktop only accepts heat commands after someone presses **Cue** on the zone, and touching its controls takes over at once.
+Every heat command carries a timeout (default 120 s) that the app keeps renewing; if the page closes or Bluetooth drops, the burner stops on its own.
+The app also turns the burner off if the pan passes 500°F or its temperature reading goes stale.
+
+## Protocol
+
+See `src/lib/cue/protocol.ts` — decoded from the Hestan Cue Android app 1.5.43 and checked against a Hestan 30" induction cooktop and 11" Cue fry pan.
+
+## Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Web Bluetooth needs Chrome (desktop or Android) and HTTPS or localhost.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Fonts: Barlow and Barlow Semi Condensed (SIL Open Font License).

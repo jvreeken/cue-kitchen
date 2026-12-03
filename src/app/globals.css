@@ -1,26 +1,129 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+  Cue Kitchen — a control panel that belongs on a stainless pro range.
+  Brushed-steel neutrals and graphite type; the only colours with meaning are
+  the stainless "heat tint" scale (straw → bronze → plum → temper blue) for
+  temperature, and signal red for "burner on" and Off.
+*/
+@theme {
+  --color-steel-50: #f3f4f5;
+  --color-steel-100: #e9ebed;
+  --color-steel-150: #dfe2e5;
+  --color-steel-200: #d3d7db;
+  --color-steel-300: #b9bfc5;
+  --color-steel-400: #979ea5;
+  --color-steel-500: #737b83;
+  --color-steel-700: #454b51;
+  --color-graphite: #1f2326;
+  --color-glass: #16181b;
+  --color-glass-line: #3a3f45;
+
+  --color-signal: #c3372c;
+  --color-signal-dark: #9e2a21;
+  --color-ok: #2f7d4f;
+  --color-caution: #9a6412;
+
+  --color-tint-cool: #8e99a3;
+  --color-tint-straw: #d8b65e;
+  --color-tint-gold: #c59236;
+  --color-tint-bronze: #a35f2b;
+  --color-tint-plum: #7a3f6e;
+  --color-tint-blue: #3c5ea8;
+
+  --font-sans: var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-barlow-condensed), var(--font-barlow), ui-sans-serif, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    background: var(--color-steel-100);
+    color: var(--color-graphite);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.45;
+    /* brushed steel: very fine horizontal grain */
+    background-image: repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 0.18) 0px,
+      rgb(255 255 255 / 0.18) 1px,
+      rgb(0 0 0 / 0.012) 1px,
+      rgb(0 0 0 / 0.012) 3px
+    );
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-tint-blue);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  input[type="range"] {
+    accent-color: var(--color-graphite);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .plate {
+    background: linear-gradient(180deg, #f8f9fa, var(--color-steel-50));
+    border: 1px solid var(--color-steel-200);
+    border-radius: 14px;
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 1px 0 rgb(0 0 0 / 0.04);
+  }
+  .key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 10px;
+    border: 1px solid var(--color-steel-300);
+    background: linear-gradient(180deg, #fff, var(--color-steel-100));
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 1px 2px rgb(0 0 0 / 0.08);
+    font-weight: 600;
+    padding: 0.6rem 1rem;
+    transition: transform 80ms, box-shadow 80ms;
+  }
+  .key:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.12);
+  }
+  .key:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .key-dark {
+    background: linear-gradient(180deg, #33383d, var(--color-graphite));
+    border-color: #111;
+    color: #fff;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 1px 2px rgb(0 0 0 / 0.2);
+  }
+  .key-signal {
+    background: linear-gradient(180deg, #d4473b, var(--color-signal));
+    border-color: var(--color-signal-dark);
+    color: #fff;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.2),
+      0 1px 2px rgb(0 0 0 / 0.2);
+  }
+  .numeric {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
