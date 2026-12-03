@@ -48,6 +48,27 @@ export function SettingsScreen() {
               ))}
             </select>
           </Row>
+          <Row
+            label="Temperature control"
+            hint={
+              s.settings.control === "smooth"
+                ? "This app sets the burner power from the pan's reading, eases into the target and never goes over each step's power cap."
+                : "The cooktop's own temperature hold. It runs at full power until close to the target, so it overshoots."
+            }
+          >
+            <div className="inline-flex overflow-hidden rounded-lg border border-steel-300 text-sm">
+              {(
+                [
+                  ["smooth", "Smooth"],
+                  ["cooktop", "Cooktop"],
+                ] as const
+              ).map(([v, label]) => (
+                <button key={v} className={`px-3 py-1.5 font-semibold ${s.settings.control === v ? "bg-graphite text-white" : "bg-white"}`} onClick={() => set?.({ control: v })} aria-pressed={s.settings.control === v}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </Row>
           <Row label="Sounds" hint="Chime when a step or timer finishes.">
             <Toggle on={s.settings.sound} onChange={(v) => set?.({ sound: v })} />
           </Row>
@@ -63,9 +84,9 @@ export function SettingsScreen() {
         </div>
 
         <details className="plate p-4">
-          <summary className="cursor-pointer font-semibold">Temperature-hold tuning</summary>
+          <summary className="cursor-pointer font-semibold">Cooktop hold tuning</summary>
           <p className="mt-2 text-[14px] text-steel-700">
-            Gains the cooktop uses to hold a temperature. These are Hestan&apos;s defaults from the original app. Only change them if holds overshoot or lag.
+            Only used when Temperature control is set to Cooktop. These are Hestan&apos;s defaults from the original app.
           </p>
           <input
             className="mt-3 w-full rounded-lg border border-steel-300 bg-white px-3 py-2 font-mono text-[14px]"
@@ -110,6 +131,7 @@ export function SettingsScreen() {
           <K k="Cookware sensor" v={st ? cookwareSensorLabel[st.cookwareSensor] ?? String(st.cookwareSensor) : "–"} />
           <K k="Linked cookware" v={s.linkedId ?? "–"} />
           <K k="Pan battery (raw)" v={s.battery != null ? String(s.battery) : "–"} />
+          <K k="Smooth control asking" v={s.commandPct != null ? `${s.commandPct}%` : "–"} />
         </div>
         <h2 className="font-display text-[22px] font-semibold">Activity</h2>
         <div className="plate max-h-[420px] overflow-auto p-3 font-mono text-[12.5px] leading-relaxed">

@@ -150,7 +150,7 @@ function Freestyle({ s, engine, ready }: { s: CueState; engine: CueEngine; ready
   const active = !!s.heat;
 
   const start = () => {
-    if (mode.kind === "temp") void engine.setHeat({ kind: "temp", c: fToC(value) }, mode.name);
+    if (mode.kind === "temp") void engine.setHeat({ kind: "temp", c: fToC(value), cap: mode.cap }, mode.name);
     else void engine.setHeat({ kind: "power", pct: value }, mode.name);
     if (timer) engine.startTimer(timer, onEnd);
     else if (s.timer) engine.cancelTimer();
@@ -275,8 +275,13 @@ function ProgramRunner({ s, engine }: { s: CueState; engine: CueEngine }) {
     );
   } else if (step.preheat && step.heat.kind === "temp") {
     const pct = panF == null ? 0 : Math.max(0, Math.min(1, (panF - 70) / (step.heat.f - 70)));
-    status = run.preheatReachedAt ? (
-      <Banner tone="ok">Pan is at {fmtF(step.heat.f, unit)}. Press Next when you&apos;re ready{nextStep ? ` to ${nextStep.title.toLowerCase()}` : ""}.</Banner>
+    const soakLeft = run.preheatReachedAt && step.soakSeconds ? Math.max(0, step.soakSeconds - (now - run.preheatReachedAt) / 1000) : 0;
+    status = run.stepDone ? (
+      <Banner tone="ok">
+        Pan is ready at {fmtF(step.heat.f, unit)}. {step.readyCheck ? `${step.readyCheck} ` : ""}Press Next{nextStep ? ` to ${nextStep.title.toLowerCase()}` : ""}.
+      </Banner>
+    ) : run.preheatReachedAt ? (
+      <Meter label={fmtClock(soakLeft)} value={`letting the heat spread · ${panF == null ? "" : fmtF(panF, unit)}`} pct={1 - soakLeft / (step.soakSeconds || 1)} color={heatTint(panF)} big />
     ) : (
       <Meter label={`Preheating to ${fmtF(step.heat.f, unit)}`} value={panF == null ? "waiting for the pan" : `${fmtF(panF, unit)} now`} pct={pct} color={heatTint(panF)} />
     );
@@ -309,7 +314,7 @@ function ProgramRunner({ s, engine }: { s: CueState; engine: CueEngine }) {
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="font-display text-[30px] font-semibold leading-tight">{step.title}</h3>
           <span className="numeric whitespace-nowrap text-[18px] font-semibold" style={{ color: step.heat.kind === "temp" ? heatTint(step.heat.f) : undefined }}>
-            {step.heat.kind === "temp" ? fmtF(step.heat.f, unit) : step.heat.kind === "power" ? `${step.heat.pct}%` : "Burner off"}
+            {step.prep ? "Prep" : step.heat.kind === "temp" ? fmtF(step.heat.f, unit) : step.heat.kind === "power" ? `${step.heat.pct}%` : "Burner off"}
           </span>
         </div>
         <p className="mt-2 max-w-[60ch] text-[16px] leading-relaxed text-steel-700">{step.detail}</p>
@@ -344,7 +349,7 @@ function ProgramRunner({ s, engine }: { s: CueState; engine: CueEngine }) {
               <span>
                 {run.step + 2 + i}. {st.title}
               </span>
-              <span className="numeric">{st.heat.kind === "temp" ? fmtF(st.heat.f, unit) : st.heat.kind === "power" ? `${st.heat.pct}%` : "off"}</span>
+              <span className="numeric">{st.prep ? "prep" : st.heat.kind === "temp" ? fmtF(st.heat.f, unit) : st.heat.kind === "power" ? `${st.heat.pct}%` : "off"}</span>
             </li>
           ))}
         </ol>

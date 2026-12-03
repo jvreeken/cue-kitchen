@@ -27,7 +27,8 @@ import { PROGRAMS, programById, type Heat, type Program, type ProgramStep } from
 /* ------------------------------------------------------------------ types */
 
 export type Unit = "F" | "C";
-export type HeatRequest = { kind: "temp"; c: number } | { kind: "power"; pct: number };
+/** cap: highest burner power (%) the smooth controller may use for this hold. */
+export type HeatRequest = { kind: "temp"; c: number; cap?: number } | { kind: "power"; pct: number };
 
 export interface Settings {
   unit: Unit;
@@ -36,6 +37,8 @@ export interface Settings {
   leaseS: number;
   sound: boolean;
   notify: boolean;
+  /** smooth: this app regulates power from the pan reading; cooktop: the cooktop's built-in hold. */
+  control: "smooth" | "cooktop";
 }
 
 export interface Cookware {
@@ -89,6 +92,8 @@ export interface CueState {
   heat: HeatRequest | null;
   heatLabel: string | null;
   heatSince: number;
+  /** Power the smooth controller is currently asking for. */
+  commandPct: number | null;
   lastWriteAt: number;
   timer: TimerState | null;
   program: ProgramRun | null;
@@ -112,7 +117,14 @@ const KEEP_WARM_F = 160;
 export const cToF = (c: number) => (c * 9) / 5 + 32;
 export const fToC = (f: number) => ((f - 32) * 5) / 9;
 
-const DEFAULT_SETTINGS: Settings = { unit: "F", maxF: 475, pid: DEFAULT_PID, leaseS: 120, sound: true, notify: true };
+const DEFAULT_SETTINGS: Settings = { unit: "F", maxF: 475, pid: DEFAULT_PID, leaseS: 120, sound: true, notify: true, control: "smooth" };
+
+/**
+ * Smooth hold: predictive PI on the pan's base temperature (°F), output = burner %.
+ * Tuned in simulation against a pan model fitted to the first real cook.
+ * Each command lives only LEASE seconds, so if this page stops, heat stops quickly.
+ */
+const SMOOTH = { kp: 2.0, ki: 0.06, leadS: 4, integrateBandF: 30, leaseS: 15, refreshMs: 8000, deadbandPct: 1.5, defaultCap: 85 };
 
 export const INITIAL_STATE: CueState = {
   phase: "idle",
@@ -130,6 +142,7 @@ export const INITIAL_STATE: CueState = {
   heat: null,
   heatLabel: null,
   heatSince: 0,
+  commandPct: null,
   lastWriteAt: 0,
   timer: null,
   program: null,
@@ -167,6 +180,7 @@ export class CueEngine {
   private disconnectedAt = 0;
   private toastSeq = 0;
   private audio: AudioContext | null = null;
+  private ctl = { lastF: null as number | null, lastAt: 0, rate: 0, integ: 0, sentPct: -1 };
 
   constructor() {
     this.state = {
@@ -344,10 +358,8 @@ export class CueEngine {
       const history = [...this.state.history, { t: now, c: ev.tempC, targetC }].filter((h) => now - h.t < HISTORY_MS);
       const wasStale = !this.state.panAt || now - this.state.panAt >= FRESH_MS;
       this.set({ panC: ev.tempC, panAt: now, battery: ev.battery, history });
-      if (wasStale) {
-        this.log("Pan is reporting its temperature", "ok");
-        if (this.state.heat?.kind === "temp") void this.apply();
-      }
+      if (wasStale) this.log("Pan is reporting its temperature", "ok");
+      if (this.state.heat?.kind === "temp") void this.apply();
       if (ev.tempC >= EMERGENCY_C) void this.off("Pan passed 500°F — burner turned off.", "error");
       return;
     }
@@ -395,6 +407,7 @@ export class CueEngine {
     if (heat.kind === "temp" && !this.panFresh) return; // sent automatically once the pan reports in
     let lease = settings.leaseS;
     if (timer && timer.onEnd === "off") lease = Math.max(1, Math.min(lease, Math.ceil((timer.endsAt - Date.now()) / 1000)));
+    if (heat.kind === "temp" && settings.control === "smooth") return this.smoothStep(heat);
     try {
       if (heat.kind === "temp") await this.write(encodeHoldTemp(heat.c, lease, settings.pid), `Hold ${Math.round(cToF(heat.c))}°F for ${lease}s`);
       else await this.write(encodePower(heat.pct, lease), `Power ${heat.pct}% for ${lease}s`);
@@ -403,23 +416,68 @@ export class CueEngine {
     }
   }
 
+  /** One step of the smooth controller, run on every pan reading (~2 s). */
+  private async smoothStep(heat: { kind: "temp"; c: number; cap?: number }) {
+    const now = Date.now();
+    const s = this.state;
+    if (s.panC == null) return;
+    const T = cToF(s.panC);
+    const target = cToF(heat.c);
+    const cap = Math.max(5, Math.min(100, heat.cap ?? SMOOTH.defaultCap));
+    const c = this.ctl;
+    const newReading = s.panAt > c.lastAt;
+    if (newReading) {
+      if (c.lastF != null && c.lastAt) {
+        const dt = Math.min(5, Math.max(0.5, (s.panAt - c.lastAt) / 1000));
+        c.rate = 0.5 * c.rate + 0.5 * ((T - c.lastF) / dt);
+        if (Math.abs(target - T) < SMOOTH.integrateBandF) c.integ += SMOOTH.ki * (target - (T + c.rate * SMOOTH.leadS)) * dt;
+      }
+      c.lastF = T;
+      c.lastAt = s.panAt;
+    }
+    c.integ = Math.max(0, Math.min(cap, c.integ));
+    const predicted = T + c.rate * SMOOTH.leadS;
+    const pct = Math.round(Math.max(0, Math.min(cap, SMOOTH.kp * (target - predicted) + c.integ)));
+    this.set({ commandPct: pct });
+    const due = now - s.lastWriteAt > SMOOTH.refreshMs;
+    if (!due && Math.abs(pct - c.sentPct) < SMOOTH.deadbandPct) return;
+    try {
+      await this.write(encodePower(pct, SMOOTH.leaseS), `Smooth ${Math.round(target)}°F: pan ${Math.round(T)}°F → ${pct}%`);
+      c.sentPct = pct;
+    } catch (e) {
+      this.alert(`The cooktop didn't take the command (${(e as Error).message}).`, "error");
+    }
+  }
+
+  private resetController(keepIntegral = false) {
+    this.ctl = { lastF: null, lastAt: 0, rate: 0, integ: keepIntegral ? this.ctl.integ : 0, sentPct: -1 };
+  }
+
   async setHeat(heat: HeatRequest, label: string) {
     const maxC = fToC(this.state.settings.maxF);
-    if (heat.kind === "temp") heat = { kind: "temp", c: Math.min(heat.c, maxC) };
-    else heat = { kind: "power", pct: Math.max(1, Math.min(100, Math.round(heat.pct))) };
-    this.set({ heat, heatLabel: label, heatSince: Date.now() });
+    const prev = this.state.heat;
+    if (heat.kind === "temp") {
+      heat = { kind: "temp", c: Math.min(heat.c, maxC), cap: heat.cap };
+      // keep what the controller has learned about holding power when only the target moves
+      this.resetController(prev?.kind === "temp");
+      if (heat.cap != null) this.ctl.integ = Math.min(this.ctl.integ, heat.cap);
+    } else {
+      this.resetController();
+      heat = { kind: "power", pct: Math.max(1, Math.min(100, Math.round(heat.pct))) };
+    }
+    this.set({ heat, heatLabel: label, heatSince: Date.now(), commandPct: heat.kind === "power" ? heat.pct : null });
     if (!this.hasControl) this.toast("Press Cue on the front-right zone to start.", "info");
     else if (heat.kind === "temp" && !this.panFresh) this.toast("Waiting for the pan — double-tap its handle to wake it.", "warn");
     await this.apply();
   }
 
   private stopHeat(why?: string) {
-    this.set({ heat: null, heatLabel: null });
+    this.set({ heat: null, heatLabel: null, commandPct: null });
     if (why) this.alert(why, "warn");
   }
 
   private takenOver(why: string) {
-    this.set({ heat: null, heatLabel: null, timer: this.state.timer?.onEnd === "off" ? null : this.state.timer });
+    this.set({ heat: null, heatLabel: null, commandPct: null, timer: this.state.timer?.onEnd === "off" ? null : this.state.timer });
     if (this.state.program) this.set({ program: { ...this.state.program, paused: why } });
     this.alert(why, "warn");
   }
@@ -427,7 +485,7 @@ export class CueEngine {
   /** Turn the burner off. Also ends the program and any off-timer. */
   async off(why = "Burner off.", level: Toast["level"] = "info") {
     const hadSomething = !!(this.state.heat || this.state.program);
-    this.set({ heat: null, heatLabel: null, timer: null, program: null });
+    this.set({ heat: null, heatLabel: null, commandPct: null, timer: null, program: null });
     if (this.transport && this.connected && this.hasControl) {
       try {
         await this.write(encodeOff(), "Off");
@@ -466,13 +524,14 @@ export class CueEngine {
   }
 
   private applyStepHeat(step: ProgramStep, p: Program) {
+    if (step.prep) return; // prep steps don't touch the burner
     const label = p.title;
     if (step.heat.kind === "off") void this.burnerOffQuiet();
     else void this.setHeat(heatToRequest(step.heat), label);
   }
 
   private async burnerOffQuiet() {
-    this.set({ heat: null, heatLabel: null });
+    this.set({ heat: null, heatLabel: null, commandPct: null });
     if (this.transport && this.connected) {
       try {
         await this.write(encodeOff(), "Off");
@@ -621,9 +680,16 @@ export class CueEngine {
       const step = p.steps[run.step];
       const target = step.heat.kind === "temp" ? step.heat.f : null;
       if (step.preheat && target != null && !run.preheatReachedAt && s.panC != null && cToF(s.panC) >= target - PREHEAT_BAND_F) {
-        this.set({ program: { ...run, preheatReachedAt: now, stepDone: true } });
+        const soaking = !!step.soakSeconds;
+        this.set({ program: { ...run, preheatReachedAt: now, stepDone: !soaking } });
         const nxt = p.steps[run.step + 1];
-        this.alert(`Pan is at ${target}°F. ${nxt ? `Next: ${nxt.title.toLowerCase()}.` : ""}`, "ok");
+        if (soaking) this.log(`Pan reached ${target}°F — letting the heat spread for ${step.soakSeconds}s`, "ok");
+        else this.alert(`Pan is at ${target}°F. ${nxt ? `Next: ${nxt.title.toLowerCase()}.` : ""}`, "ok");
+      }
+      if (step.preheat && step.soakSeconds && run.preheatReachedAt && !run.stepDone && now - run.preheatReachedAt >= step.soakSeconds * 1000) {
+        this.set({ program: { ...this.state.program!, stepDone: true } });
+        const nxt = p.steps[run.step + 1];
+        this.alert(`Pan is ready.${step.readyCheck ? ` ${step.readyCheck}` : ""}${nxt ? ` Then: ${nxt.title.toLowerCase()}.` : ""}`, "ok");
       }
       if (step.seconds && !run.stepDone && now - run.stepStartedAt >= step.seconds * 1000) {
         if (step.autoNext) this.next();
@@ -639,12 +705,15 @@ export class CueEngine {
       }
     }
 
-    if (s.heat && this.connected && this.hasControl && now - s.lastWriteAt > RENEW_MS) void this.apply();
+    if (s.heat && this.connected && this.hasControl) {
+      const smooth = s.heat.kind === "temp" && s.settings.control === "smooth";
+      if (now - s.lastWriteAt > (smooth ? SMOOTH.refreshMs : RENEW_MS)) void this.apply();
+    }
   }
 }
 
 export function heatToRequest(h: Heat): HeatRequest {
-  if (h.kind === "temp") return { kind: "temp", c: fToC(h.f) };
+  if (h.kind === "temp") return { kind: "temp", c: fToC(h.f), cap: h.cap };
   if (h.kind === "power") return { kind: "power", pct: h.pct };
   throw new Error("off has no request");
 }

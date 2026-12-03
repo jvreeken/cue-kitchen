@@ -6,7 +6,7 @@
  * Temperatures are pan-base temperatures read by the Cue cookware sensor.
  */
 
-export type Heat = { kind: "temp"; f: number } | { kind: "power"; pct: number } | { kind: "off" };
+export type Heat = { kind: "temp"; f: number; cap?: number } | { kind: "power"; pct: number } | { kind: "off" };
 
 export interface ProgramStep {
   title: string;
@@ -14,6 +14,10 @@ export interface ProgramStep {
   heat: Heat;
   /** Wait until the pan is within a few degrees of the target before this step counts as done. */
   preheat?: boolean;
+  /** After preheat reaches temperature, hold this many seconds so heat spreads across the base. */
+  soakSeconds?: number;
+  /** A quick check to do once the pan is ready (shown with the alert). */
+  readyCheck?: string;
   /** Seconds. When it runs out you get an alert. */
   seconds?: number;
   /** Move on by itself when the timer ends instead of waiting for Next. */
@@ -21,6 +25,8 @@ export interface ProgramStep {
   /** Chime every N seconds while this step runs (e.g. "stir"). */
   remindEvery?: number;
   remindText?: string;
+  /** A prep step: no burner change, just instructions (and an optional timer). */
+  prep?: boolean;
   /** Offer an "again" button that jumps back to this step index (batches). */
   repeatFrom?: number;
 }
@@ -38,54 +44,89 @@ export interface Program {
   note?: string;
 }
 
-const F = (f: number): Heat => ({ kind: "temp", f });
+const F = (f: number, cap?: number): Heat => ({ kind: "temp", f, cap });
 const P = (pct: number): Heat => ({ kind: "power", pct });
 const OFF: Heat = { kind: "off" };
 
 export const PROGRAMS: Program[] = [
   {
     id: "cheese-omelette",
-    title: "Three-egg cheese omelette",
-    summary: "Soft, folded, no browning. Low, steady heat so the eggs set without sticking to stainless.",
+    title: "Four-egg cheese omelette",
+    summary: "Guided from cracking the eggs to the plate. A hot preheat so stainless releases, then gentle, capped heat so the eggs set soft and fold cleanly.",
     vessel: "pan",
-    minutes: 8,
+    minutes: 12,
     image: "/programs/omelette.jpg",
     tags: ["Breakfast", "Eggs"],
-    ingredients: ["3 eggs, whisked with a splash of milk and water", "1 tbsp butter", "⅓ cup shredded cheese", "Salt and pepper"],
+    ingredients: [
+      "4 eggs",
+      "¼ tsp salt",
+      "1 tbsp water (optional — no milk)",
+      "1½ tbsp butter",
+      "½ cup shredded cheese",
+      "Pepper",
+      "Silicone spatula and a lid",
+    ],
     steps: [
       {
-        title: "Preheat the pan",
-        detail: "Empty pan on the front-right zone. Stainless needs to be evenly hot before butter goes in, or the eggs will stick.",
-        heat: F(300),
+        title: "Crack and season",
+        detail:
+          "Crack the eggs into a bowl and add the salt. Skip the milk: it waters the eggs down so they tear when you fold. A tablespoon of water is optional for a slightly puffier omelette.",
+        heat: OFF,
+        prep: true,
+      },
+      {
+        title: "Whisk well",
+        detail: "Whisk until the eggs are one even colour with no streaks of white, about 30 seconds. They'll rest while the pan heats — salting ahead keeps them tender.",
+        heat: OFF,
+        prep: true,
+        seconds: 30,
+      },
+      {
+        title: "Set up",
+        detail:
+          "Cut the butter, measure the cheese, and put the pepper, spatula and lid within reach. Put the empty, dry pan on the front-right zone and turn the cooktop on. Press Next to start heating.",
+        heat: OFF,
+        prep: true,
+      },
+      {
+        title: "Preheat hot",
+        detail:
+          "Empty, dry pan. Once it reaches 385°F the app holds it there for a minute so the heat spreads across the whole base — that's what lets stainless release eggs.",
+        heat: F(385, 85),
         preheat: true,
+        soakSeconds: 60,
+        readyCheck: "Flick in a few drops of water: they should bead up and skate around.",
       },
       {
-        title: "Melt the butter",
-        detail: "Add the butter and swirl to coat the whole bottom and a little up the sides. Wait for the foam to settle down.",
-        heat: F(300),
-        seconds: 45,
+        title: "Butter in",
+        detail:
+          "Add the butter and swirl it over the bottom and up the sides. It will foam hard while the pan comes down to 300°F. Pour the eggs as soon as the foam settles — before it browns.",
+        heat: F(300, 50),
+        seconds: 15,
       },
       {
-        title: "Pour in the eggs",
-        detail: "Give the eggs one last whisk, pour them in and leave them alone for 30 seconds while the edges start to set.",
-        heat: F(285),
+        title: "Pour and leave",
+        detail:
+          "Pour the eggs in one go and don't touch them. The burner runs at a gentle fixed power so the cold eggs don't set off a full-power blast.",
+        heat: P(35),
         seconds: 30,
       },
       {
         title: "Push and tilt",
-        detail: "With a spatula, push the set edges toward the middle and tilt the pan so the runny egg flows underneath. Repeat around the pan until the top is mostly set but still glossy.",
-        heat: F(285),
-        seconds: 90,
+        detail:
+          "Push the set edges toward the middle with the spatula and tilt so runny egg flows underneath. Work around the pan until the top is mostly set but still glossy.",
+        heat: F(285, 45),
+        seconds: 75,
       },
       {
-        title: "Add the cheese",
-        detail: "Season with salt and pepper and scatter the cheese over one half. The heat drops so the cheese melts without browning the bottom.",
-        heat: F(250),
+        title: "Cheese, then lid",
+        detail: "Pepper, then cheese over one half. Put the lid on — it melts the cheese and sets the top without browning the bottom.",
+        heat: F(250, 30),
         seconds: 45,
       },
       {
-        title: "Fold and plate",
-        detail: "Fold the empty half over the cheese, slide it onto a plate. The burner is off.",
+        title: "Fold and slide",
+        detail: "Lid off. Run the spatula around the edge, fold the empty half over the cheese, and slide it onto the plate. The burner is off.",
         heat: OFF,
       },
     ],

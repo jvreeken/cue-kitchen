@@ -89,7 +89,7 @@ function Details({ p, unit, onStart }: { p: Program; unit: Unit; onStart: () => 
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold">{st.title}</span>
                   <span className="numeric whitespace-nowrap text-[14px] font-semibold" style={{ color: st.heat.kind === "temp" ? heatTint(st.heat.f) : undefined }}>
-                    {st.heat.kind === "temp" ? fmtF(st.heat.f, unit) : st.heat.kind === "power" ? `${st.heat.pct}%` : "off"}
+                    {st.prep ? "prep" : st.heat.kind === "temp" ? fmtF(st.heat.f, unit) : st.heat.kind === "power" ? `${st.heat.pct}%` : "off"}
                     {st.seconds ? ` · ${st.seconds >= 60 ? `${Math.round(st.seconds / 60)} min` : `${st.seconds}s`}` : st.preheat ? " · until hot" : ""}
                   </span>
                 </div>
