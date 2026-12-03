@@ -41,7 +41,7 @@ export function SettingsScreen() {
           </Row>
           <Row label="Command lifetime" hint="Each heat command expires unless the app renews it. If the page closes or Bluetooth drops, the burner stops within this time.">
             <select className="rounded-lg border border-steel-300 bg-white px-2 py-1.5" value={s.settings.leaseS} onChange={(e) => set?.({ leaseS: Number(e.target.value) })}>
-              {[60, 90, 120, 180].map((v) => (
+              {[10, 15, 20, 30].map((v) => (
                 <option key={v} value={v}>
                   {v} seconds
                 </option>

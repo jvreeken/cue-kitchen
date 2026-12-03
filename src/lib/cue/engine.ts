@@ -106,7 +106,7 @@ export interface CueState {
 
 /* -------------------------------------------------------------- constants */
 
-const RENEW_MS = 40_000;
+const RENEW_MS = 6_000; // fixed-power commands are renewed this often (they live settings.leaseS seconds)
 const STALE_MS = 30_000; // no pan reading this long while holding a temperature → off
 const FRESH_MS = 12_000; // a reading this recent counts as "pan awake"
 const EMERGENCY_C = 260; // 500°F
@@ -117,7 +117,7 @@ const KEEP_WARM_F = 160;
 export const cToF = (c: number) => (c * 9) / 5 + 32;
 export const fToC = (f: number) => ((f - 32) * 5) / 9;
 
-const DEFAULT_SETTINGS: Settings = { unit: "F", maxF: 475, pid: DEFAULT_PID, leaseS: 120, sound: true, notify: true, control: "smooth" };
+const DEFAULT_SETTINGS: Settings = { unit: "F", maxF: 475, pid: DEFAULT_PID, leaseS: 20, sound: true, notify: true, control: "smooth" };
 
 /**
  * Smooth hold: predictive PI on the pan's base temperature (°F), output = burner %.
@@ -186,7 +186,7 @@ export class CueEngine {
     this.state = {
       ...INITIAL_STATE,
       bluetooth: bluetoothAvailable(),
-      settings: { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>("settings", {}) },
+      settings: migrateSettings({ ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>("settings", {}) }),
       cookware: store.get<Cookware[]>("cookware", []),
     };
     setInterval(() => this.tick(), 1000);
@@ -307,22 +307,31 @@ export class CueEngine {
     if (!this.transport || this.transport.simulated) return;
     this.disconnectedAt = Date.now();
     this.set({ phase: "reconnecting" });
-    this.log("Bluetooth dropped. The cooktop stops heating by itself within 2 minutes.", "warn");
+    this.alert(`Bluetooth dropped. The burner stops by itself within ${this.state.settings.leaseS} seconds. Reconnecting…`, "warn");
+    if (this.state.program && !this.state.program.paused) this.set({ program: { ...this.state.program, paused: "Bluetooth dropped. Reconnecting — the step picks up again by itself if it's back within a minute." } });
     const t = this.transport;
-    for (let i = 1; i <= 6; i++) {
-      await new Promise((r) => setTimeout(r, 1500 * i));
+    // Keep trying for five minutes.
+    for (let i = 1; Date.now() - this.disconnectedAt < 5 * 60_000; i++) {
+      await new Promise((r) => setTimeout(r, Math.min(5000, 1000 * i)));
       if (this.transport !== t) return;
       try {
         await this.open(t);
-        if (this.state.heat && Date.now() - this.disconnectedAt < 90_000) await this.apply();
-        else if (this.state.heat) this.stopHeat("Bluetooth was away too long — heat stopped. Start again when ready.");
+        const away = Date.now() - this.disconnectedAt;
+        this.log(`Reconnected after ${Math.round(away / 1000)} s`, "ok");
+        if (away < 60_000) {
+          if (this.state.program?.paused?.startsWith("Bluetooth")) this.resume();
+          else if (this.state.heat) await this.apply();
+        } else {
+          if (this.state.heat) this.stopHeat("Back online, but Bluetooth was away over a minute, so heat stays off. Press Resume or Start when you're ready.");
+          if (this.state.program) this.set({ program: { ...this.state.program, paused: "Bluetooth was away over a minute. Press Resume to carry on with this step." } });
+        }
         return;
       } catch {
         /* try again */
       }
     }
     this.set({ phase: "idle" });
-    this.stopHeat("Lost the cooktop. Reconnect to keep cooking.");
+    this.stopHeat("Lost the cooktop. Use the cooktop's controls, then reconnect.");
   }
 
   private async refreshMode() {
@@ -691,7 +700,21 @@ export class CueEngine {
         const nxt = p.steps[run.step + 1];
         this.alert(`Pan is ready.${step.readyCheck ? ` ${step.readyCheck}` : ""}${nxt ? ` Then: ${nxt.title.toLowerCase()}.` : ""}`, "ok");
       }
+      if (step.preheat && target != null && !run.preheatReachedAt && s.panC != null && cToF(s.panC) >= target - 40) {
+        // The cooktop limits power on a very hot empty pan. If the pan has stopped rising, call it preheated.
+        const recent = s.history.filter((h) => now - h.t < 25_000).map((h) => cToF(h.c));
+        if (now - run.stepStartedAt > 45_000 && recent.length >= 8 && Math.max(...recent) - Math.min(...recent) < 8) {
+          this.set({ program: { ...run, preheatReachedAt: now, stepDone: !step.soakSeconds } });
+          this.log(`Pan levelled off at ${Math.round(cToF(s.panC))}°F — that's as hot as the cooktop will take it empty`, "ok");
+        }
+      }
       if (step.seconds && !run.stepDone && now - run.stepStartedAt >= step.seconds * 1000) {
+        if (step.heat.kind === "power" && !step.autoNext) {
+          // Don't keep pouring fixed power in while waiting for Next — hold the next step's temperature instead.
+          const nextTemp = p.steps.slice(run.step + 1).find((x) => x.heat.kind === "temp")?.heat;
+          const f = nextTemp?.kind === "temp" ? nextTemp.f : 250;
+          void this.setHeat({ kind: "temp", c: fToC(f), cap: step.heat.pct }, p.title);
+        }
         if (step.autoNext) this.next();
         else {
           this.set({ program: { ...run, stepDone: true } });
@@ -710,6 +733,11 @@ export class CueEngine {
       if (now - s.lastWriteAt > (smooth ? SMOOTH.refreshMs : RENEW_MS)) void this.apply();
     }
   }
+}
+
+/** Older versions defaulted to 2-minute commands; a dropped Bluetooth link then left the burner on too long. */
+function migrateSettings(s: Settings): Settings {
+  return { ...s, leaseS: Math.min(30, Math.max(10, s.leaseS || 20)) };
 }
 
 export function heatToRequest(h: Heat): HeatRequest {

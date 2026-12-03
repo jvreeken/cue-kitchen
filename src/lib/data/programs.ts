@@ -107,8 +107,8 @@ export const PROGRAMS: Program[] = [
       {
         title: "Pour and leave",
         detail:
-          "Pour the eggs in one go and don't touch them. The burner runs at a gentle fixed power so the cold eggs don't set off a full-power blast.",
-        heat: P(35),
+          "Pour the eggs in one go and don't touch them for 30 seconds while the edges set. Power is capped low so the cold eggs don't set off a full-power blast.",
+        heat: F(285, 40),
         seconds: 30,
       },
       {
