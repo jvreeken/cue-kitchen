@@ -278,6 +278,9 @@ export class CueEngine {
     if (t instanceof BleCooktop) store.set("deviceId", t.id);
     this.set({ phase: "connected" });
     this.log(`Connected to ${t.name}`, "ok");
+    // After the cooktop has been switched off it doesn't always reconnect to the pan on its own.
+    // Re-sending the link makes it go and find the pan again.
+    void this.relinkPan();
   }
 
   disconnect() {
@@ -548,6 +551,18 @@ export class CueEngine {
     this.set({ linkedId: idToHex(linkedIdFrom(await this.transport.readLinkedCookware())) });
     const c = this.state.cookware.find((x) => x.id === hex);
     this.alert(`${c?.name ?? "Cookware"} linked to the Cue zone.`, "ok");
+  }
+
+  /** Tell the cooktop to (re)connect to the linked pan. Harmless if it's already connected. */
+  async relinkPan() {
+    const hex = this.state.linkedId;
+    if (!this.transport || !hex || hex === "00:00:00:00:00:00") return;
+    try {
+      await this.transport.writeCookwareLink(encodeCookwareLink(hexToId(hex)));
+      this.log("Asked the cooktop to reconnect to the pan");
+    } catch (e) {
+      this.log(`Couldn't re-link the pan: ${(e as Error).message}`, "warn");
+    }
   }
 
   removeCookware(hex: string) {

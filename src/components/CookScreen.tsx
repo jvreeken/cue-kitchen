@@ -96,7 +96,15 @@ function GetReady({ s, engine }: { s: CueState; engine: CueEngine }) {
     },
     { done: on, text: "Turn the cooktop on" },
     { done: connected && s.status?.control === 7, text: "Press the Cue button on the front-right zone" },
-    { done: connected && s.panAt > 0 && now - s.panAt < 12_000, text: "Wake the pan: double-tap the end of its handle" },
+    {
+      done: connected && s.panAt > 0 && now - s.panAt < 12_000,
+      text: "Wake the pan: double-tap the end of its handle",
+      action: connected && !(s.panAt > 0 && now - s.panAt < 12_000) && (
+        <button className="key mt-2 py-1.5 text-sm" onClick={() => engine.relinkPan()}>
+          Reconnect the pan
+        </button>
+      ),
+    },
   ];
   return (
     <div className="plate p-5">
