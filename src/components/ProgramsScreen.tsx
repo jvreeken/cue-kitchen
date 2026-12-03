@@ -67,6 +67,14 @@ function Details({ p, unit, onStart }: { p: Program; unit: Unit; onStart: () => 
             <Image src={p.image} alt={`${p.title} ingredients`} fill sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
           </div>
         )}
+        {p.finishImage && (
+          <>
+            <h3 className="text-[15px] font-semibold">How it should look</h3>
+            <div className="relative mb-4 mt-1 aspect-[4/3] overflow-hidden rounded-xl">
+              <Image src={p.finishImage} alt={`Finished ${p.title.toLowerCase()}`} fill sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
+            </div>
+          </>
+        )}
         {p.ingredients && (
           <>
             <h3 className="text-[15px] font-semibold">You&apos;ll need</h3>

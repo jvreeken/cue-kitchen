@@ -318,6 +318,11 @@ function ProgramRunner({ s, engine }: { s: CueState; engine: CueEngine }) {
           </span>
         </div>
         <p className="mt-2 max-w-[60ch] text-[16px] leading-relaxed text-steel-700">{step.detail}</p>
+        {isLast && p.finishImage && (
+          <div className="relative mt-4 aspect-[4/3] overflow-hidden rounded-xl">
+            <Image src={p.finishImage} alt={`Finished ${p.title.toLowerCase()}`} fill sizes="(min-width: 1024px) 40vw, 100vw" className="object-cover" />
+          </div>
+        )}
         <div className="mt-4">{status}</div>
         <div className="mt-5 flex flex-wrap gap-2">
           <button className="key key-dark flex-1 py-3.5 text-[17px]" onClick={() => engine.next()}>

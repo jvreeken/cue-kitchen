@@ -38,6 +38,8 @@ export interface Program {
   vessel: "pan" | "pot";
   minutes: number;
   image?: string;
+  /** Photo of the finished dish, shown on the last step. */
+  finishImage?: string;
   tags: string[];
   ingredients?: string[];
   steps: ProgramStep[];
@@ -56,6 +58,7 @@ export const PROGRAMS: Program[] = [
     vessel: "pan",
     minutes: 12,
     image: "/programs/omelette.jpg",
+    finishImage: "/programs/omelette-done.jpg",
     tags: ["Breakfast", "Eggs"],
     ingredients: [
       "4 eggs",
